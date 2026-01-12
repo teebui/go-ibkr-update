@@ -3,6 +3,7 @@ package ibkr
 import (
 	"encoding/csv"
 	"fmt"
+	"io"
 	"os"
 	"strconv"
 	"strings"
@@ -38,6 +39,12 @@ func (c *Client) GetTransactions(startDate, endDate time.Time) ([]models.Transac
 	return []models.Transaction{}, fmt.Errorf("IBKR API connection not yet implemented. Please use ParseFlexQuery or ParseActivityStatement")
 }
 
+// ParseActivityStatementFromReader parses an IBKR Activity Statement from an io.Reader
+func (c *Client) ParseActivityStatementFromReader(r io.Reader) ([]models.Transaction, error) {
+	reader := csv.NewReader(r)
+	return c.parseActivityStatementCSV(reader)
+}
+
 // ParseActivityStatement parses an IBKR Activity Statement CSV file
 func (c *Client) ParseActivityStatement(filePath string) ([]models.Transaction, error) {
 	file, err := os.Open(filePath)
@@ -47,46 +54,121 @@ func (c *Client) ParseActivityStatement(filePath string) ([]models.Transaction, 
 	defer file.Close()
 
 	reader := csv.NewReader(file)
+	return c.parseActivityStatementCSV(reader)
+}
+
+func (c *Client) parseActivityStatementCSV(reader *csv.Reader) ([]models.Transaction, error) {
 	records, err := reader.ReadAll()
 	if err != nil {
 		return nil, fmt.Errorf("failed to read CSV: %w", err)
 	}
 
-	var transactions []models.Transaction
-	inTradesSection := false
-	headerIdx := -1
+	if len(records) < 2 {
+		return nil, fmt.Errorf("CSV file is empty or has no data rows")
+	}
 
-	for i, record := range records {
-		// Look for the Trades section
-		if len(record) > 0 && strings.Contains(record[0], "Trades") {
-			inTradesSection = true
+	var transactions []models.Transaction
+	
+	// First row is the header
+	header := records[0]
+	
+	// Find column indices
+	symbolIdx := findColumnIndex(header, "Symbol")
+	dateIdx := findColumnIndex(header, "TradeDate")
+	priceIdx := findColumnIndex(header, "TradePrice")
+	quantityIdx := findColumnIndex(header, "Quantity")
+	currencyIdx := findColumnIndex(header, "CurrencyPrimary")
+	buySellIdx := findColumnIndex(header, "Buy/Sell")
+	commissionIdx := findColumnIndex(header, "IBCommission")
+	
+	if symbolIdx == -1 || dateIdx == -1 || priceIdx == -1 || quantityIdx == -1 {
+		return nil, fmt.Errorf("CSV missing required columns (Symbol, TradeDate, TradePrice, or Quantity)")
+	}
+
+	// Parse data rows
+	for i := 1; i < len(records); i++ {
+		record := records[i]
+		if len(record) == 0 || record[0] == "" {
 			continue
 		}
 
-		// Find header row
-		if inTradesSection && headerIdx == -1 {
-			if len(record) > 0 && (strings.Contains(record[0], "Symbol") || strings.Contains(record[0], "DataDiscriminator")) {
-				headerIdx = i
-				continue
-			}
+		transaction, err := parseTradeRecordWithIndices(record, symbolIdx, dateIdx, priceIdx, quantityIdx, currencyIdx, buySellIdx, commissionIdx)
+		if err != nil {
+			continue // Skip invalid records
 		}
-
-		// Parse transaction rows
-		if inTradesSection && headerIdx != -1 && i > headerIdx {
-			if len(record) == 0 || record[0] == "" {
-				inTradesSection = false
-				continue
-			}
-
-			transaction, err := parseTradeRecord(record)
-			if err != nil {
-				continue // Skip invalid records
-			}
-			transactions = append(transactions, transaction)
-		}
+		transactions = append(transactions, transaction)
 	}
 
 	return transactions, nil
+}
+
+func findColumnIndex(header []string, columnName string) int {
+	for i, col := range header {
+		if strings.TrimSpace(col) == columnName {
+			return i
+		}
+	}
+	return -1
+}
+
+func parseTradeRecordWithIndices(record []string, symbolIdx, dateIdx, priceIdx, quantityIdx, currencyIdx, buySellIdx, commissionIdx int) (models.Transaction, error) {
+	// Parse date
+	dateStr := strings.TrimSpace(record[dateIdx])
+	date, err := time.Parse("2006-01-02", dateStr)
+	if err != nil {
+		return models.Transaction{}, fmt.Errorf("invalid date format: %s", dateStr)
+	}
+
+	// Parse quantity
+	quantity, err := strconv.ParseFloat(strings.TrimSpace(record[quantityIdx]), 64)
+	if err != nil {
+		return models.Transaction{}, fmt.Errorf("invalid quantity: %w", err)
+	}
+
+	// Parse price
+	price, err := strconv.ParseFloat(strings.TrimSpace(record[priceIdx]), 64)
+	if err != nil {
+		return models.Transaction{}, fmt.Errorf("invalid price: %w", err)
+	}
+
+	// Parse commission (if available)
+	commission := 0.0
+	if commissionIdx != -1 && commissionIdx < len(record) {
+		commStr := strings.TrimSpace(record[commissionIdx])
+		if commStr != "" {
+			commission, _ = strconv.ParseFloat(commStr, 64)
+			commission = -commission // IBKR shows commission as negative, we want positive
+		}
+	}
+
+	// Determine currency
+	currency := "USD"
+	if currencyIdx != -1 && currencyIdx < len(record) {
+		currency = strings.TrimSpace(record[currencyIdx])
+	}
+
+	// Determine transaction type from Buy/Sell column or quantity sign
+	transactionType := "BUY"
+	if buySellIdx != -1 && buySellIdx < len(record) {
+		buySell := strings.ToUpper(strings.TrimSpace(record[buySellIdx]))
+		if buySell == "SELL" {
+			transactionType = "SELL"
+		}
+	} else if quantity < 0 {
+		transactionType = "SELL"
+		quantity = -quantity // Make positive
+	}
+
+	return models.Transaction{
+		Symbol:      strings.TrimSpace(record[symbolIdx]),
+		Date:        date,
+		Quantity:    quantity,
+		Price:       price,
+		Currency:    currency,
+		Type:        transactionType,
+		Commission:  commission,
+		Description: fmt.Sprintf("Trade from IBKR"),
+	}, nil
 }
 
 func parseTradeRecord(record []string) (models.Transaction, error) {

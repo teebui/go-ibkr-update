@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"fmt"
 	"net/http"
 	"time"
 
@@ -30,15 +31,16 @@ func (h *Handler) ImportFromFile(c *gin.Context) {
 		return
 	}
 
-	// Save the uploaded file temporarily
-	tempPath := "/tmp/" + file.Filename
-	if err := c.SaveUploadedFile(file, tempPath); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to save file"})
+	// Open the uploaded file
+	uploadedFile, err := file.Open()
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("failed to open uploaded file: %v", err)})
 		return
 	}
+	defer uploadedFile.Close()
 
 	// Parse transactions from IBKR file
-	transactions, err := h.ibkrClient.ParseActivityStatement(tempPath)
+	transactions, err := h.ibkrClient.ParseActivityStatementFromReader(uploadedFile)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
