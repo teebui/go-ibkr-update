@@ -5,9 +5,9 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/tab/go-ibkr-update/ghostfolio"
-	"github.com/tab/go-ibkr-update/ibkr"
-	"github.com/tab/go-ibkr-update/models"
+	"github.com/teebui/go-ibkr-ghostfolio/ghostfolio"
+	"github.com/teebui/go-ibkr-ghostfolio/ibkr"
+	"github.com/teebui/go-ibkr-ghostfolio/models"
 )
 
 type Handler struct {
@@ -173,6 +173,6 @@ func (h *Handler) GetPositions(c *gin.Context) {
 func (h *Handler) HealthCheck(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"status":  "healthy",
-		"message": "IBKR to Ghostfolio API is running",
+		"message": "IBKR to Ghostfolio API is running, ready to accept requests.",
 	})
 }

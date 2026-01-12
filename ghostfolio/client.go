@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/tab/go-ibkr-update/models"
+	"github.com/teebui/go-ibkr-ghostfolio/models"
 )
 
 type Client struct {

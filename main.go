@@ -4,10 +4,10 @@ import (
 	"log"
 
 	"github.com/gin-gonic/gin"
-	"github.com/tab/go-ibkr-update/config"
-	"github.com/tab/go-ibkr-update/ghostfolio"
-	"github.com/tab/go-ibkr-update/handlers"
-	"github.com/tab/go-ibkr-update/ibkr"
+	"github.com/teebui/go-ibkr-ghostfolio/config"
+	"github.com/teebui/go-ibkr-ghostfolio/ghostfolio"
+	"github.com/teebui/go-ibkr-ghostfolio/handlers"
+	"github.com/teebui/go-ibkr-ghostfolio/ibkr"
 )
 
 func main() {
@@ -47,7 +47,7 @@ func main() {
 
 	// Start server
 	port := cfg.Server.Port
-	log.Printf("Starting IBKR to Ghostfolio API server on port %s", port)
+	log.Printf("Hello world. Starting IBKR to Ghostfolio API server on port %s", port)
 	if err := router.Run(":" + port); err != nil {
 		log.Fatalf("Failed to start server: %v", err)
 	}
